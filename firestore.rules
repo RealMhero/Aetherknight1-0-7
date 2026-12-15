@@ -1,0 +1,192 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isEmailVerifiedIfPresent() {
+      return !('email_verified' in request.auth.token) || request.auth.token.email_verified == true;
+    }
+
+    function isAdmin() {
+      return isSignedIn() && (
+        (
+          exists(/databases/$(database)/documents/admins/$(request.auth.uid)) &&
+          isEmailVerifiedIfPresent()
+        ) ||
+        (
+          request.auth.token.keys().hasAll(['email', 'email_verified']) &&
+          request.auth.token.email_verified == true &&
+          request.auth.token.email is string &&
+          request.auth.token.email.size() <= 320 &&
+          request.auth.token.email.lower() in [
+            'lifeslow34@gmail.com',
+            'aomhaha502022@gmail.com',
+            'ghostm.slowlife@gmail.com',
+            'ghostm.slowlife4@gmail.com',
+            'ghostm.slowlife5@gmail.com',
+            'sova2519@gmail.com',
+            'superit.ch1998@gmail.com'
+          ]
+        )
+      );
+    }
+
+    function isValidSlotId(slotId) {
+      return slotId in ['slot_1', 'slot_2', 'slot_3', 'slot_4'];
+    }
+
+    function isValidNameKey(nameKey) {
+      return nameKey is string &&
+        nameKey.size() >= 4 &&
+        nameKey.size() <= 400 &&
+        nameKey.matches('^n_[0-9a-f]+$');
+    }
+
+    function isValidUserAccountFields(data, userId) {
+      return data.uid == userId &&
+        data.displayName is string &&
+        data.displayName.size() >= 1 &&
+        data.displayName.size() <= 48 &&
+        (!('email' in data) || (data.email is string && data.email.size() <= 320)) &&
+        (!('activeSlotId' in data) || isValidSlotId(data.activeSlotId));
+    }
+
+    function isValidCharacterFields(data, userId, slotId) {
+      return data.userId == userId &&
+        data.slotId == slotId &&
+        data.characterClass in ['knight', 'elf'] &&
+        data.displayName is string &&
+        data.displayName.size() >= 1 &&
+        data.displayName.size() <= 48 &&
+        data.level is int &&
+        data.level >= 1 &&
+        data.level <= 60 &&
+        data.exp is int &&
+        data.exp >= 0 &&
+        data.exp <= 10000000 &&
+        data.gold is int &&
+        data.gold >= 0 &&
+        data.gold <= 10000000 &&
+        data.playerHp is int &&
+        data.playerHp >= 0 &&
+        data.playerHp <= 500000 &&
+        (!('monstersSlain' in data) || (data.monstersSlain is int && data.monstersSlain >= 0 && data.monstersSlain <= 10000000)) &&
+        (!('bossesSlain' in data) || (data.bossesSlain is int && data.bossesSlain >= 0 && data.bossesSlain <= 10000000)) &&
+        (!('manaHits' in data) || (data.manaHits is int && data.manaHits >= 0 && data.manaHits <= 10000000)) &&
+        (!('highestDamage' in data) || (data.highestDamage is int && data.highestDamage >= 0 && data.highestDamage <= 10000000)) &&
+        data.weaponMode in ['sword', 'bow'] &&
+        data.equippedSet in ['lv1', 'lv10', 'lv20', 'lv30', 'lv40', 'lv50'] &&
+        data.learnedSkills is list &&
+        data.learnedSkills.size() >= 1 &&
+        data.learnedSkills.size() <= 64 &&
+        (!('claimedLevelRewards' in data) || (data.claimedLevelRewards is list && data.claimedLevelRewards.size() <= 32)) &&
+        data.lastMapId is string &&
+        data.lastMapId.size() >= 1 &&
+        data.lastMapId.size() <= 64;
+    }
+
+    function isValidNameLockStrings(data) {
+      return data.displayName is string &&
+        data.displayName.size() >= 1 &&
+        data.displayName.size() <= 48 &&
+        data.normalizedName is string &&
+        data.normalizedName.size() >= 1 &&
+        data.normalizedName.size() <= 48;
+    }
+
+    match /test/connection {
+      allow get: if true;
+    }
+
+    match /users/{userId} {
+      allow get: if isOwner(userId) || isAdmin();
+      allow list: if isAdmin();
+      allow create: if (isOwner(userId) || isAdmin()) &&
+        isValidUserAccountFields(request.resource.data, userId) &&
+        request.resource.data.createdAt == request.time &&
+        request.resource.data.updatedAt == request.time;
+      allow update: if (isOwner(userId) || isAdmin()) &&
+        isValidUserAccountFields(request.resource.data, userId) &&
+        (!('uid' in resource.data) || request.resource.data.uid == resource.data.uid) &&
+        (!('createdAt' in resource.data) || request.resource.data.createdAt == resource.data.createdAt) &&
+        request.resource.data.updatedAt == request.time;
+      allow delete: if isAdmin();
+
+      match /characters/{slotId} {
+        allow get, list: if isOwner(userId) || isAdmin();
+        allow create: if (isOwner(userId) || isAdmin()) &&
+          isValidSlotId(slotId) &&
+          isValidCharacterFields(request.resource.data, userId, slotId) &&
+          request.resource.data.createdAt == request.time &&
+          request.resource.data.updatedAt == request.time;
+        allow update: if (isOwner(userId) || isAdmin()) &&
+          isValidSlotId(slotId) &&
+          isValidCharacterFields(request.resource.data, userId, slotId) &&
+          request.resource.data.userId == resource.data.userId &&
+          request.resource.data.slotId == resource.data.slotId &&
+          request.resource.data.characterClass == resource.data.characterClass &&
+          (!('createdAt' in resource.data) || request.resource.data.createdAt == resource.data.createdAt) &&
+          request.resource.data.updatedAt == request.time;
+        allow delete: if (isOwner(userId) || isAdmin()) && isValidSlotId(slotId);
+      }
+    }
+
+    match /characterNames/{nameKey} {
+      allow get: if isSignedIn();
+      allow list: if false;
+      allow create: if isSignedIn() &&
+        isValidNameKey(nameKey) &&
+        request.resource.data.ownerUid == request.auth.uid &&
+        isValidSlotId(request.resource.data.slotId) &&
+        isValidNameLockStrings(request.resource.data) &&
+        request.resource.data.createdAt == request.time &&
+        (!('updatedAt' in request.resource.data) || request.resource.data.updatedAt == request.time);
+      allow update: if isSignedIn() &&
+        isValidNameKey(nameKey) &&
+        (resource.data.ownerUid == request.auth.uid || isAdmin()) &&
+        request.resource.data.ownerUid == resource.data.ownerUid &&
+        (!('createdAt' in resource.data) || request.resource.data.createdAt == resource.data.createdAt) &&
+        isValidSlotId(request.resource.data.slotId) &&
+        isValidNameLockStrings(request.resource.data) &&
+        request.resource.data.updatedAt == request.time;
+      allow delete: if isSignedIn() && (resource.data.ownerUid == request.auth.uid || isAdmin());
+    }
+
+    match /playerSaves/{userId} {
+      allow get: if isOwner(userId) || isAdmin();
+      allow list: if isAdmin();
+      allow create, update: if (isOwner(userId) || isAdmin()) &&
+        request.resource.data.userId == userId &&
+        request.resource.data.displayName is string &&
+        request.resource.data.displayName.size() >= 1 &&
+        request.resource.data.displayName.size() <= 48 &&
+        request.resource.data.level is int &&
+        request.resource.data.level >= 1 &&
+        request.resource.data.level <= 60 &&
+        request.resource.data.updatedAt == request.time;
+      allow delete: if isAdmin();
+    }
+
+    match /worldMaps/{mapId} {
+      allow get, list: if true;
+      allow create, update, delete: if isAdmin();
+    }
+
+    match /admins/{adminId} {
+      allow get: if isOwner(adminId) || isAdmin();
+      allow list: if isAdmin();
+      allow write: if false;
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
